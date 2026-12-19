@@ -1,10 +1,10 @@
-package com.practice.flash_sale;
+package com.flashsale.saleapi;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
 @SpringBootTest
-class FlashSaleApplicationTests {
+class SaleApiApplicationTests {
 
 	@Test
 	void contextLoads() {
