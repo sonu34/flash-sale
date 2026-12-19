@@ -25,6 +25,8 @@
 
 	<properties>
 		<java.version>21</java.version>
+		<!-- Newer than Spring Boot's managed 1.18.46, which crashes on JDK 25+ compilers. -->
+		<lombok.version>1.18.48</lombok.version>
 	</properties>
 
 	<dependencyManagement>
@@ -38,6 +40,13 @@
 	</dependencyManagement>
 
 	<dependencies>
+		<!-- Compile-time only: generates getters/setters/constructors, never shipped in the jars. -->
+		<dependency>
+			<groupId>org.projectlombok</groupId>
+			<artifactId>lombok</artifactId>
+			<optional>true</optional>
+		</dependency>
+
 		<!-- Test dependencies shared by every module -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -45,4 +54,24 @@
 			<scope>test</scope>
 		</dependency>
 	</dependencies>
+
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+				<configuration>
+					<!-- Since JDK 23 javac no longer discovers annotation processors on the
+					     classpath by itself, so Lombok must be registered explicitly. -->
+					<annotationProcessorPaths>
+						<path>
+							<groupId>org.projectlombok</groupId>
+							<artifactId>lombok</artifactId>
+							<version>${lombok.version}</version>
+						</path>
+					</annotationProcessorPaths>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
 </project>

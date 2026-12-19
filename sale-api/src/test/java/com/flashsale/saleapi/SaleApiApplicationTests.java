@@ -1,13 +1,13 @@
 package com.flashsale.saleapi;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest
+@IntegrationTest
 class SaleApiApplicationTests {
 
 	@Test
 	void contextLoads() {
+		// Hibernate validates sale-api's entities against the migrated schema.
 	}
 
 }

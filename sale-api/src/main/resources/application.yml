@@ -1,6 +1,48 @@
 spring:
   application:
     name: sale-api
+  # URL/username are local-dev defaults; docker-compose overrides them with
+  # SPRING_DATASOURCE_* env vars. The password always comes from the environment.
+  datasource:
+    url: jdbc:mysql://localhost:3306/flashsale
+    username: flashsale
+  jpa:
+    open-in-view: false
+    hibernate:
+      # The schema is owned by order-worker's Flyway migrations. No validation here,
+      # so sale-api can start before order-worker has migrated (tests do validate).
+      ddl-auto: none
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  mvc:
+    problemdetails:
+      enabled: true
+  kafka:
+    bootstrap-servers: localhost:9092   # docker-compose: SPRING_KAFKA_BOOTSTRAP_SERVERS
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all                          # an ack means the event survives a broker loss
+      properties:
+        enable.idempotence: true         # broker retries never duplicate an event
+        linger.ms: 5                     # small batching window under load
+        # Bound how long a buy request can block on Kafka. Must hold:
+        # delivery.timeout.ms >= linger.ms + request.timeout.ms
+        max.block.ms: 2000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 5000
 
 server:
   port: 8080
+
+flashsale:
+  buy:
+    orders-topic: orders
+    idempotency-ttl: 24h
+    publish-timeout: 6s                  # a little above delivery.timeout.ms
+  # App-level per-user token bucket on POST /api/sales/{id}/buy (layer 2; Nginx does per-IP).
+  rate-limit:
+    capacity: 5                      # burst size (env: FLASHSALE_RATELIMIT_CAPACITY)
+    refill-tokens-per-second: 1  # sustained rate (env: FLASHSALE_RATELIMIT_REFILLTOKENSPERSECOND)

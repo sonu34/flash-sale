@@ -73,6 +73,12 @@ services:
       JAVA_OPTS: "-XX:MaxRAMPercentage=75"
     expose:
       - "8080"                 # no host port, so it can be scaled
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 40s
     depends_on:
       mysql:    { condition: service_healthy }
       redis:    { condition: service_healthy }
@@ -89,6 +95,14 @@ services:
       args:
         MODULE: order-worker
     environment: *app-env
+    expose:
+      - "8081"                 # actuator health only; the worker serves no API
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8081/actuator/health/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 40s
     depends_on:
       mysql:    { condition: service_healthy }
       redis:    { condition: service_healthy }
@@ -107,7 +121,7 @@ services:
     ports:
       - "80:80"
     depends_on:
-      - sale-api
+      sale-api: { condition: service_healthy }
     restart: unless-stopped
 
 volumes:
