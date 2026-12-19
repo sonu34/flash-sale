@@ -30,7 +30,7 @@ High-traffic flash sale / limited-drop booking system. Goal: handle large spikes
 | `sale:{saleId}:stock` | string (int) | live stock counter |
 | `sale:{saleId}:buyers` | set | users who already bought (one per user) |
 | `rl:user:{userId}` | hash | token bucket (tokens, last_refill) |
-| `idem:{key}` | hash | idempotency record: `order_id`, `user_id`, `sale_id` (TTL 24h) |
+| `idem:{key}` | hash | idempotency record: `order_id`, `user_id`, `sale_id`, `status` (TTL 24h). `status` starts `PENDING`; order-worker sets `PAID`/`FAILED` after commit, and a replayed buy returns it |
 | `order:id:seq` | string (int) | counter part of order ids, allocated on the buy path (id = seconds since 2026-01-01 × 2^20 + counter mod 2^20) |
 
 ## Conventions

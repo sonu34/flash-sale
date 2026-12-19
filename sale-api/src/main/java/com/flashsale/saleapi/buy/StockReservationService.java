@@ -28,12 +28,13 @@ public class StockReservationService {
 				List.of(RedisKeys.saleStock(saleId), RedisKeys.saleBuyers(saleId),
 						RedisKeys.idempotency(idempotencyKey), RedisKeys.ORDER_ID_SEQ),
 				userId, Long.toString(saleId), Long.toString(properties.idempotencyTtl().toSeconds()));
-		if (reply == null || reply.size() != 2) {
+		if (reply == null || reply.size() != 3) {
 			throw new IllegalStateException("Unexpected buy script reply: " + reply);
 		}
 		ReservationOutcome outcome = ReservationOutcome.valueOf(reply.get(0));
 		Long orderId = reply.get(1).isEmpty() ? null : Long.valueOf(reply.get(1));
-		return new Reservation(outcome, orderId);
+		String status = reply.get(2).isEmpty() ? null : reply.get(2);
+		return new Reservation(outcome, orderId, status);
 	}
 
 	/** Gives the stock back and forgets the reservation. Returns false if there was nothing to release. */

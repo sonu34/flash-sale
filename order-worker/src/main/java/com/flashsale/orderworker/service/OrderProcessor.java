@@ -21,7 +21,10 @@ import java.util.Optional;
  *   <li>Tx 1: insert order PENDING + decrement DB inventory (or FAILED if DB is sold out).</li>
  *   <li>Charge the payment, outside any transaction.</li>
  *   <li>Tx 2: PAID, or FAILED + DB restock; then restock Redis.</li>
+ *   <li>Record the final status in the Redis idempotency record (for replayed buys).</li>
  * </ol>
+ * Redis writes happen after the DB commit. If one fails, the record is retried and the
+ * duplicate path re-records the status of the already-settled order.
  * The caller acks the Kafka record only after this returns.
  */
 @Slf4j
@@ -40,6 +43,7 @@ public class OrderProcessor {
 			if (transactions.placeOrder(orderId, event) == OrderTransactions.Placement.SOLD_OUT) {
 				// Redis let this through but the DB has no stock (they diverged, e.g. a publish that
 				// timed out but was delivered). No Redis restock: that would re-open the gap.
+				redisStock.recordStatus(event.idempotencyKey(), orderId, OrderStatus.FAILED);
 				log.warn("DB inventory exhausted; orderId={} saleId={} marked FAILED", orderId, event.saleId());
 				return;
 			}
@@ -61,8 +65,11 @@ public class OrderProcessor {
 					orderId, event.idempotencyKey(), event.userId(), event.saleId());
 			return false;
 		}
-		if (existing.get().getStatus() != OrderStatus.PENDING) {
-			log.info("Duplicate event for orderId={} (already {}); skipping", orderId, existing.get().getStatus());
+		OrderStatus status = existing.get().getStatus();
+		if (status != OrderStatus.PENDING) {
+			// Re-record it: a previous attempt may have committed but failed to reach Redis.
+			redisStock.recordStatus(event.idempotencyKey(), orderId, status);
+			log.info("Duplicate event for orderId={} (already {}); skipping", orderId, status);
 			return false;
 		}
 		// Inserted by an earlier delivery that crashed or failed before payment settled.
@@ -72,14 +79,18 @@ public class OrderProcessor {
 
 	private void settlePayment(long orderId, OrderCreatedEvent event) {
 		if (payments.charge(orderId, event.userId(), event.saleId())) {
-			transactions.markPaid(orderId);
-			log.info("Order {} PAID", orderId);
+			if (transactions.markPaid(orderId)) {
+				// Only if this call settled it; otherwise whoever did records its own status.
+				redisStock.recordStatus(event.idempotencyKey(), orderId, OrderStatus.PAID);
+				log.info("Order {} PAID", orderId);
+			}
 			return;
 		}
 		if (transactions.markFailedAndRestock(orderId, event.saleId())) {
 			// After the DB commit: if this fails, the record is retried and the status
 			// guard above skips the DB part, so the Redis restock is the only thing lost.
 			redisStock.restock(event.saleId(), event.userId());
+			redisStock.recordStatus(event.idempotencyKey(), orderId, OrderStatus.FAILED);
 			log.info("Order {} FAILED (payment declined); stock restored in DB and Redis", orderId);
 		}
 	}
