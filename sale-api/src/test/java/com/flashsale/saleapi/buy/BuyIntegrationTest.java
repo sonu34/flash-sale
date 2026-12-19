@@ -70,7 +70,8 @@ class BuyIntegrationTest {
 		assertThat(redis.opsForHash().entries("idem:key-alice-1"))
 				.containsEntry("order_id", Long.toString(orderId))
 				.containsEntry("user_id", "alice")
-				.containsEntry("sale_id", "10");
+				.containsEntry("sale_id", "10")
+				.containsEntry("status", "PENDING");
 		assertThat(redis.getExpire("idem:key-alice-1")).isBetween(86_000L, 86_400L);
 
 		List<ConsumerRecord<String, OrderCreatedEvent>> records = OrderEventsProbe.read(
@@ -103,6 +104,31 @@ class BuyIntegrationTest {
 		assertThat(stock(11)).isEqualTo(4); // stock taken once
 		assertThat(OrderEventsProbe.read(e -> e.idempotencyKey().equals("key-bob"), 2, Duration.ofSeconds(3)))
 				.hasSize(1);
+	}
+
+	@Test
+	void replayReturnsLatestStatusRecordedByWorker() throws Exception {
+		seedStock(17, 5);
+		String first = buy(17, "mia", "key-mia").andExpect(status().isAccepted())
+				.andExpect(jsonPath("$.status").value("PENDING"))
+				.andReturn().getResponse().getContentAsString();
+		long orderId = Long.parseLong(first.replaceAll(".*\"orderId\":(\\d+).*", "$1"));
+
+		// What order-worker's order_status.lua does once the order is settled.
+		redis.opsForHash().put("idem:key-mia", "status", "PAID");
+		buy(17, "mia", "key-mia").andExpect(status().isOk())
+				.andExpect(jsonPath("$.orderId").value(orderId))
+				.andExpect(jsonPath("$.status").value("PAID"));
+
+		redis.opsForHash().put("idem:key-mia", "status", "FAILED");
+		buy(17, "mia", "key-mia").andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("FAILED"));
+
+		// A record written before the status field existed still replays, as PENDING.
+		redis.opsForHash().delete("idem:key-mia", "status");
+		buy(17, "mia", "key-mia").andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("PENDING"));
+		assertThat(stock(17)).isEqualTo(4);
 	}
 
 	@Test

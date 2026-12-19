@@ -70,6 +70,17 @@ class OrderWorkerFlowTest {
 		return orders.findById(orderId).orElseThrow().getStatus();
 	}
 
+	/** The idempotency record sale-api's buy_reserve.lua leaves for this event. */
+	private void seedIdempotencyRecord(OrderCreatedEvent e) {
+		redis.opsForHash().putAll("idem:" + e.idempotencyKey(), java.util.Map.of(
+				"order_id", e.orderId(), "user_id", e.userId(), "sale_id", Long.toString(e.saleId()),
+				"status", "PENDING"));
+	}
+
+	private Object idemStatus(OrderCreatedEvent e) {
+		return redis.opsForHash().get("idem:" + e.idempotencyKey(), "status");
+	}
+
 	private int dbStock(long saleId) {
 		return inventory.findById(saleId).orElseThrow().getAvailable();
 	}
@@ -94,6 +105,58 @@ class OrderWorkerFlowTest {
 		assertThat(dbStock(saleId)).isEqualTo(9);
 		assertThat(redisStock(saleId)).isEqualTo("9"); // untouched by the worker
 		assertThat(redis.opsForSet().isMember("sale:" + saleId + ":buyers", "alice")).isTrue();
+	}
+
+	@Test
+	void finalStatusIsRecordedInIdempotencyRecord() {
+		long saleId = saleWithReservation(10, 8, "erin");
+		redis.opsForSet().add("sale:" + saleId + ":buyers", "decline-erin");
+		OrderCreatedEvent paid = event(saleId, "erin");
+		OrderCreatedEvent declined = event(saleId, "decline-erin");
+		seedIdempotencyRecord(paid);
+		seedIdempotencyRecord(declined);
+
+		send(paid);
+		send(declined);
+		awaitAllAcked();
+
+		assertThat(idemStatus(paid)).isEqualTo("PAID");
+		assertThat(idemStatus(declined)).isEqualTo("FAILED");
+	}
+
+	@Test
+	void statusIsNotWrittenToMissingOrForeignIdempotencyRecord() {
+		long saleId = saleWithReservation(10, 8, "finn");
+		redis.opsForSet().add("sale:" + saleId + ":buyers", "gina");
+		OrderCreatedEvent expired = event(saleId, "finn");   // record expired (24h TTL)
+		OrderCreatedEvent foreign = event(saleId, "gina");   // record holds another order id
+		redis.opsForHash().putAll("idem:" + foreign.idempotencyKey(),
+				java.util.Map.of("order_id", "42", "status", "PENDING"));
+
+		send(expired);
+		send(foreign);
+		awaitAllAcked();
+
+		assertThat(redis.hasKey("idem:" + expired.idempotencyKey())).isFalse(); // not recreated without TTL
+		assertThat(idemStatus(foreign)).isEqualTo("PENDING");
+	}
+
+	@Test
+	void duplicateEventReRecordsStatusOfSettledOrder() {
+		long saleId = saleWithReservation(10, 9, "hank");
+		OrderCreatedEvent event = event(saleId, "hank");
+		seedIdempotencyRecord(event);
+		send(event);
+		awaitAllAcked();
+		assertThat(idemStatus(event)).isEqualTo("PAID");
+
+		// Simulate a Redis write lost after the DB commit; the redelivery repairs it.
+		redis.opsForHash().put("idem:" + event.idempotencyKey(), "status", "PENDING");
+		send(event);
+		awaitAllAcked();
+
+		assertThat(idemStatus(event)).isEqualTo("PAID");
+		assertThat(payments.calls(id(event))).isEqualTo(1);
 	}
 
 	@Test

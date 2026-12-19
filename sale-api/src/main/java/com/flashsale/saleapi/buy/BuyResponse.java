@@ -1,12 +1,13 @@
 package com.flashsale.saleapi.buy;
 
 /**
- * Status is always PENDING here: the order is accepted but not yet persisted.
- * Poll GET /api/orders/{orderId} for its current status.
+ * PENDING for a new order. A replay (same Idempotency-Key) returns the latest status
+ * order-worker recorded in Redis: PENDING, PAID or FAILED. GET /api/orders/{orderId}
+ * is the source of truth.
  */
 public record BuyResponse(long orderId, String status) {
 
-	static BuyResponse pending(long orderId) {
-		return new BuyResponse(orderId, "PENDING");
+	static BuyResponse of(BuyResult result) {
+		return new BuyResponse(result.orderId(), result.status());
 	}
 }

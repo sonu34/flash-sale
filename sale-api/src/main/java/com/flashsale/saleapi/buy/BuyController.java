@@ -18,7 +18,8 @@ public class BuyController {
 	private final BuyService buyService;
 
 	/**
-	 * 202 for a new order, 200 for a replay of the same Idempotency-Key (same order id).
+	 * 202 for a new order, 200 for a replay of the same Idempotency-Key (same order id,
+	 * latest status).
 	 * Rejections are problem+json: 409 sold out / already bought, 404 unknown sale,
 	 * 422 key reused, 429 rate limited, 503 could not be placed.
 	 */
@@ -29,6 +30,6 @@ public class BuyController {
 		BuyResult result = buyService.buy(saleId, userId, idempotencyKey);
 		return ResponseEntity.status(result.created() ? HttpStatus.ACCEPTED : HttpStatus.OK)
 				.location(URI.create("/api/orders/" + result.orderId()))
-				.body(BuyResponse.pending(result.orderId()));
+				.body(BuyResponse.of(result));
 	}
 }

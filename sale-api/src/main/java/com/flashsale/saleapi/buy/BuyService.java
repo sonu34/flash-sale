@@ -35,7 +35,7 @@ public class BuyService {
 				saleId, userId, idempotencyKey, reservation.outcome(), reservation.orderId());
 		return switch (reservation.outcome()) {
 			case RESERVED -> publish(saleId, userId, idempotencyKey, reservation.orderId());
-			case DUPLICATE -> new BuyResult(reservation.orderId(), false);
+			case DUPLICATE -> new BuyResult(reservation.orderId(), false, reservation.status());
 			case KEY_REUSED -> throw BuyException.idempotencyKeyReused();
 			case NO_SALE -> throw BuyException.saleNotFound(saleId);
 			case ALREADY_BOUGHT -> throw BuyException.alreadyBought(saleId);
@@ -48,7 +48,7 @@ public class BuyService {
 				Long.toString(orderId), saleId, userId, idempotencyKey, Instant.now());
 		try {
 			publisher.publish(event);
-			return new BuyResult(orderId, true);
+			return new BuyResult(orderId, true, "PENDING");
 		} catch (OrderEventPublisher.OrderPublishException e) {
 			compensate(saleId, userId, idempotencyKey, orderId);
 			throw BuyException.publishFailed(e);
