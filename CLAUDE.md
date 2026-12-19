@@ -18,7 +18,7 @@ High-traffic flash sale / limited-drop booking system. Goal: handle large spikes
 2. **Rate limiting:** two layers. Nginx per-IP (coarse). App-level per-user token bucket in Redis via a single Lua script (atomic). Return `429` with `Retry-After` header.
 3. **Caching:** cache-aside for sale/product details in Redis with TTL. Stock lives in Redis as `sale:{saleId}:stock`.
 4. **Idempotency:** every buy request needs an `Idempotency-Key` header. Stored in Redis (`idem:{key}`, TTL 24h) and enforced in DB by a UNIQUE constraint on `orders.idempotency_key`.
-5. **Worker:** manual Kafka ack, only AFTER the DB transaction commits. Duplicate messages must be harmless (catch `DuplicateKeyException`, log, ack). Retries with backoff, then dead-letter topic `orders.DLT`.
+5. **Worker:** manual Kafka ack, only AFTER the DB transaction commits. Duplicate messages must be harmless (catch `DuplicateKeyException`, log, ack). Retries with backoff, then dead-letter topic `orders.DLT`. Insert orders with `JdbcTemplate`, not JPA: through JPA a duplicate surfaces as `DataIntegrityViolationException`, never `DuplicateKeyException`.
 6. **Inventory in DB:** `UPDATE inventory SET available = available - 1 WHERE sale_id = ? AND available > 0`; plus `CHECK (available >= 0)`.
 7. **Compensation:** on payment failure, mark order `FAILED`, increment stock back in both DB and Redis.
 8. Services are stateless — all state in Redis/MySQL/Kafka, so any service can be scaled horizontally.
@@ -30,7 +30,8 @@ High-traffic flash sale / limited-drop booking system. Goal: handle large spikes
 | `sale:{saleId}:stock` | string (int) | live stock counter |
 | `sale:{saleId}:buyers` | set | users who already bought (one per user) |
 | `rl:user:{userId}` | hash | token bucket (tokens, last_refill) |
-| `idem:{key}` | string | idempotency record → orderId |
+| `idem:{key}` | hash | idempotency record: `order_id`, `user_id`, `sale_id` (TTL 24h) |
+| `order:id:seq` | string (int) | counter part of order ids, allocated on the buy path (id = seconds since 2026-01-01 × 2^20 + counter mod 2^20) |
 
 ## Conventions
 - Package root: `com.flashsale.<module>`
@@ -44,4 +45,4 @@ High-traffic flash sale / limited-drop booking system. Goal: handle large spikes
 - Build: `mvn clean package`
 - Tests: `mvn test`
 - Run everything: `docker compose up -d --build`
-- Scale: `docker compose up -d --scale sale-api=4 --scale order-worker=4 && docker compose restart nginx`
+- Scale: `docker compose up -d --scale sale-api=4 --scale order-worker=4` (Nginx re-resolves replicas itself; no restart needed)

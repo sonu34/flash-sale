@@ -1,0 +1,29 @@
+# Active in docker-compose (SPRING_PROFILES_ACTIVE=docker). Every connection setting
+# comes from the environment block in docker-compose.yml; there are no defaults here,
+# so a missing variable fails at startup instead of silently pointing at localhost.
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      # 15 per instance: 4 sale-api + 4 order-worker replicas = 120 connections,
+      # well under MySQL's --max-connections=500.
+      maximum-pool-size: 15
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST}
+      port: ${SPRING_DATA_REDIS_PORT}
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true          # /actuator/health/liveness and /actuator/health/readiness
+      show-details: never

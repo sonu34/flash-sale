@@ -1,0 +1,7 @@
+# Keep the build context small and reproducible: the image builds from sources only.
+**/target/
+.git/
+.idea/
+*.iml
+.vscode/
+HELP.md
