@@ -30,6 +30,9 @@ public class BuyService {
 		}
 
 		Reservation reservation = reservations.reserve(saleId, userId, idempotencyKey);
+		// DEBUG, not INFO: one line per buy is too much at flash-sale volume.
+		log.debug("Buy saleId={} userId={} key={} -> {} orderId={}",
+				saleId, userId, idempotencyKey, reservation.outcome(), reservation.orderId());
 		return switch (reservation.outcome()) {
 			case RESERVED -> publish(saleId, userId, idempotencyKey, reservation.orderId());
 			case DUPLICATE -> new BuyResult(reservation.orderId(), false);

@@ -2,6 +2,7 @@ package com.flashsale.saleapi.sale;
 
 import com.flashsale.common.redis.RedisKeys;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -12,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.temporal.ChronoUnit;
 
+@Slf4j
 @RequiredArgsConstructor
 @Service
 public class SaleService {
@@ -23,9 +25,13 @@ public class SaleService {
 	// TODO(phase 2): cache-aside in Redis (sale:{saleId}, TTL 10 min); available from sale:{saleId}:stock.
 	@Transactional(readOnly = true)
 	public SaleResponse getSale(long id) {
-		Sale sale = sales.findById(id)
-				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Sale " + id + " not found"));
+		// DEBUG, not INFO: this is the hottest read during a sale.
+		Sale sale = sales.findById(id).orElseThrow(() -> {
+			log.debug("Get sale id={} -> not found", id);
+			return new ResponseStatusException(HttpStatus.NOT_FOUND, "Sale " + id + " not found");
+		});
 		int available = inventory.findById(id).map(Inventory::getAvailable).orElse(0);
+		log.debug("Get sale id={} -> found available={}", id, available);
 		return SaleResponse.of(sale, available);
 	}
 
@@ -50,6 +56,8 @@ public class SaleService {
 			@Override
 			public void afterCommit() {
 				redis.opsForValue().set(RedisKeys.saleStock(saleId), Integer.toString(stock));
+				log.info("Sale created id={} product=\"{}\" price={} stock={} window={}..{}",
+						saleId, sale.getProductName(), sale.getPrice(), stock, sale.getStartTime(), sale.getEndTime());
 			}
 		});
 		return SaleResponse.of(sale, sale.getTotalStock());

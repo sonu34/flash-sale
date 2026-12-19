@@ -1,5 +1,16 @@
 name: flash-sale
 
+# Shared by sale-api and order-worker.
+x-app-env: &app-env
+  SPRING_PROFILES_ACTIVE: docker
+  SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/flashsale?useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true
+  SPRING_DATASOURCE_USERNAME: flashsale
+  SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-flashsale}
+  SPRING_DATA_REDIS_HOST: redis
+  SPRING_DATA_REDIS_PORT: 6379
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  JAVA_OPTS: "-XX:MaxRAMPercentage=75"
+
 services:
   # ---------- Data layer ----------
   mysql:
@@ -62,15 +73,11 @@ services:
       context: .
       args:
         MODULE: sale-api
-    environment: &app-env
-      SPRING_PROFILES_ACTIVE: docker
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/flashsale?useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true
-      SPRING_DATASOURCE_USERNAME: flashsale
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-flashsale}
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_PORT: 6379
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      JAVA_OPTS: "-XX:MaxRAMPercentage=75"
+    environment:
+      <<: *app-env
+      # DEBUG lines for sale reads and buy attempts; remove before load tests.
+      LOGGING_LEVEL_COM_FLASHSALE_SALEAPI_SALE: DEBUG
+      LOGGING_LEVEL_COM_FLASHSALE_SALEAPI_BUY: DEBUG
     expose:
       - "8080"                 # no host port, so it can be scaled
     healthcheck:
